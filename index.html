@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AP Physics C – Orbit Simulator</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121830;
+      --text: #e9eefc;
+      --muted: #9db0ff;
+      --accent: #7aa2ff;
+      --warn: #ffb86c;
+      --danger: #ff6b6b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, "Helvetica Neue", Arial, "Noto Sans", sans-serif; color: var(--text); background: radial-gradient(1200px 800px at 60% -20%, #14204a 0%, var(--bg) 50%); }
+    header { padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0)); border-bottom: 1px solid rgba(255,255,255,0.08); position: sticky; top: 0; backdrop-filter: blur(8px); z-index: 10; }
+    header h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+    .app { display: grid; grid-template-columns: 360px 1fr; gap: 16px; padding: 14px; max-width: 1400px; margin: 0 auto; }
+    @media (max-width: 980px) { .app { grid-template-columns: 1fr; } }
+
+    .panel { background: rgba(18,24,48,0.8); border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); overflow: hidden; }
+    .panel .section { padding: 14px 16px; border-top: 1px dashed rgba(255,255,255,0.08); }
+    .panel .section:first-child { border-top: none; }
+    .section h3 { margin: 0 0 8px 0; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; }
+
+    .row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; margin: 8px 0; }
+    .row label { font-size: 14px; opacity: 0.95; }
+    .row .value { min-width: 88px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+    .row input[type="range"] { width: 100%; }
+    .row input[type="number"] { width: 120px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.06); color: var(--text); }
+
+    .btnbar { display: flex; flex-wrap: wrap; gap: 8px; }
+    button { border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); color: var(--text); border-radius: 10px; padding: 8px 10px; cursor: pointer; font-weight: 600; }
+    button.primary { background: linear-gradient(180deg, rgba(122,162,255,0.8), rgba(122,162,255,0.4)); color: #0b1020; border-color: rgba(122,162,255,0.8); }
+    button.warn { border-color: rgba(255,184,108,0.8); color: var(--warn); }
+    button.danger { border-color: rgba(255,107,107,0.8); color: var(--danger); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .hint { font-size: 12px; color: var(--muted); opacity: 0.85; }
+
+    /* Canvas side */
+    .stageWrap { position: relative; }
+    canvas { display: block; width: 100%; height: 72vh; background: radial-gradient(600px 400px at 50% 30%, #0d1329 0%, #070a16 60%, #05070f 100%); border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; }
+
+    .overlay { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
+    .meter { pointer-events: auto; background: rgba(6,9,20,0.68); backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 6px 10px; font-size: 13px; }
+    .meter b { color: var(--muted); }
+    .legend { display: flex; gap: 12px; align-items: center; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+    .dot.center { background: #ffd166; }
+    .dot.orb { background: #74c0fc; }
+    .dot.trail { background: #94d2bd; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AP Physics C – Orbit Simulator (interactive)</h1>
+    <div class="hint">Tip: Click <em>Set Circular</em> to auto‑calculate v = √(μ/r)</div>
+  </header>
+
+  <div class="app">
+    <!-- Controls Panel -->
+    <aside class="panel" id="controls">
+      <div class="section">
+        <h3>Run Controls</h3>
+        <div class="btnbar">
+          <button id="playPause" class="primary">▶ Play</button>
+          <button id="stepBtn">Step dt</button>
+          <button id="resetBtn">↺ Reset</button>
+          <button id="clearTrailBtn" class="warn">Clear Trail</button>
+        </div>
+        <div class="row">
+          <label>Time step dt</label>
+          <div class="value"><span id="dtOut">0.05</span></div>
+        </div>
+        <input type="range" id="dt" min="0.005" max="0.2" step="0.005" value="0.05" />
+        <div class="row">
+          <label>Sim speed (× realtime)</label>
+          <div class="value"><span id="speedOut">1.0</span>×</div>
+        </div>
+        <input type="range" id="speed" min="0.25" max="8" step="0.25" value="1" />
+      </div>
+
+      <div class="section">
+        <h3>System Parameters</h3>
+        <div class="row">
+          <label>Gravitational parameter μ = GM</label>
+          <div class="value"><span id="muOut">1000.0</span></div>
+        </div>
+        <input type="range" id="mu" min="50" max="5000" step="10" value="1000" />
+
+        <div class="row">
+          <label>Initial radius r₀</label>
+          <div class="value"><span id="r0Out">220.0</span></div>
+        </div>
+        <input type="range" id="r0" min="60" max="450" step="2" value="220" />
+
+        <div class="row">
+          <label>Initial speed v₀</label>
+          <div class="value"><span id="v0Out">2.12</span></div>
+        </div>
+        <input type="range" id="v0" min="0" max="8" step="0.01" value="2.12" />
+
+        <div class="row">
+          <label>Launch direction (deg)</label>
+          <div class="value"><span id="angOut">90</span>°</div>
+        </div>
+        <input type="range" id="angle" min="-180" max="180" step="1" value="90" />
+
+        <div class="btnbar" style="margin-top:8px;">
+          <button id="setCircular">Set Circular</button>
+          <button id="setEscape">Set Escape</button>
+          <button id="nudgeRetro">Retrograde</button>
+          <button id="nudgePro">Prograde</button>
+        </div>
+        <div class="hint">At start: position is at (r₀, 0). Angle 90° = prograde tangential, −90° = retrograde.</div>
+      </div>
+
+      <div class="section">
+        <h3>Display</h3>
+        <div class="row"><label><input type="checkbox" id="showTrail" checked> Show trail</label><div class="value"></div></div>
+        <div class="row"><label><input type="checkbox" id="showGrid" checked> Show grid</label><div class="value"></div></div>
+        <div class="row">
+          <label>Zoom (px per unit)</label>
+          <div class="value"><span id="zoomOut">1.8</span></div>
+        </div>
+        <input type="range" id="zoom" min="0.6" max="4" step="0.05" value="1.8" />
+      </div>
+
+      <div class="section">
+        <h3>AP Connections</h3>
+        <div class="hint">Useful formulas (per unit mass):<br>
+          • Circular: v<sub>circ</sub> = √(μ/r) &nbsp;&nbsp;• Escape: v<sub>esc</sub> = √(2μ/r)<br>
+          • Energy ε = v²/2 − μ/r &nbsp;&nbsp;• If ε &lt; 0 → bound with T = 2π a^{3/2}/√μ, a = −μ/(2ε)
+        </div>
+      </div>
+    </aside>
+
+    <!-- Stage / Canvas -->
+    <main class="stageWrap panel">
+      <div class="overlay">
+        <div class="meter" id="readoutL">
+          <div><b>r</b>=<span id="rNow">0</span> &nbsp; <b>v</b>=<span id="vNow">0</span></div>
+          <div><b>ε</b>=<span id="eNow">0</span> &nbsp; <b>Type</b>=<span id="typeNow">—</span></div>
+        </div>
+        <div class="meter legend">
+          <span class="dot center"></span> Center
+          <span class="dot orb"></span> Satellite
+          <span class="dot trail"></span> Trail
+        </div>
+      </div>
+      <canvas id="stage" width="1100" height="720"></canvas>
+    </main>
+  </div>
+
+  <script>
+    // ==== Math helpers
+    const TAU = Math.PI * 2;
+    const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+    // ==== DOM refs
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    const playPause = document.getElementById('playPause');
+    const resetBtn = document.getElementById('resetBtn');
+    const stepBtn = document.getElementById('stepBtn');
+    const clearTrailBtn = document.getElementById('clearTrailBtn');
+
+    const muIn = document.getElementById('mu');
+    const r0In = document.getElementById('r0');
+    const v0In = document.getElementById('v0');
+    const angleIn = document.getElementById('angle');
+    const dtIn = document.getElementById('dt');
+    const speedIn = document.getElementById('speed');
+    const zoomIn = document.getElementById('zoom');
+
+    const muOut = document.getElementById('muOut');
+    const r0Out = document.getElementById('r0Out');
+    const v0Out = document.getElementById('v0Out');
+    const angOut = document.getElementById('angOut');
+    const dtOut = document.getElementById('dtOut');
+    const speedOut = document.getElementById('speedOut');
+    const zoomOut = document.getElementById('zoomOut');
+
+    const showTrail = document.getElementById('showTrail');
+    const showGrid = document.getElementById('showGrid');
+
+    const rNow = document.getElementById('rNow');
+    const vNow = document.getElementById('vNow');
+    const eNow = document.getElementById('eNow');
+    const typeNow = document.getElementById('typeNow');
+
+    const setCircularBtn = document.getElementById('setCircular');
+    const setEscapeBtn = document.getElementById('setEscape');
+    const nudgeProBtn = document.getElementById('nudgePro');
+    const nudgeRetroBtn = document.getElementById('nudgeRetro');
+
+    // ==== Simulation state (in arbitrary sim units)
+    const state = {
+      mu: 1000,    // μ = GM
+      dt: 0.05,    // timestep
+      speed: 1,    // multiplier for wallclock → sim time
+      zoom: 1.8,   // pixels per sim unit
+      running: false,
+      // Initial conditions
+      r0: 220,
+      v0: 2.12,
+      angleDeg: 90, // 90° = tangential prograde
+      // Dynamic
+      r: {x: 220, y: 0},
+      v: {x: 0, y: 2.12},
+      a: {x: 0, y: 0},
+      trail: [],
+      maxTrail: 2000,
+    };
+
+    // Compute acceleration from gravity at position r
+    function gravAccel(mu, r) {
+      const rr = Math.hypot(r.x, r.y);
+      const invr3 = 1 / (rr * rr * rr + 1e-9);
+      // a = - μ r / r^3
+      return { x: -mu * r.x * invr3, y: -mu * r.y * invr3 };
+    }
+
+    function setInitialFromUI() {
+      state.mu = parseFloat(muIn.value);
+      state.r0 = parseFloat(r0In.value);
+      state.v0 = parseFloat(v0In.value);
+      state.angleDeg = parseFloat(angleIn.value);
+      state.dt = parseFloat(dtIn.value);
+      state.speed = parseFloat(speedIn.value);
+      state.zoom = parseFloat(zoomIn.value);
+
+      muOut.textContent = state.mu.toFixed(1);
+      r0Out.textContent = state.r0.toFixed(1);
+      v0Out.textContent = state.v0.toFixed(2);
+      angOut.textContent = Math.round(state.angleDeg);
+      dtOut.textContent = state.dt.toFixed(3);
+      speedOut.textContent = state.speed.toFixed(2);
+      zoomOut.textContent = state.zoom.toFixed(2);
+
+      // place satellite at (r0, 0)
+      state.r = { x: state.r0, y: 0 };
+      const ang = state.angleDeg * Math.PI / 180;
+      // Define angle relative to +x axis: 0° outward radial, 90° prograde
+      state.v = { x: state.v0 * Math.cos(ang), y: state.v0 * Math.sin(ang) };
+      state.a = gravAccel(state.mu, state.r);
+      state.trail = [];
+    }
+
+    function setCircularFromUI() {
+      // v_circ = sqrt(mu / r0) in tangential direction (90°)
+      const mu = parseFloat(muIn.value);
+      const r0 = parseFloat(r0In.value);
+      const vc = Math.sqrt(mu / r0);
+      v0In.value = vc.toFixed(2);
+      angleIn.value = 90;
+      v0Out.textContent = (+v0In.value).toFixed(2);
+      angOut.textContent = '90';
+      setInitialFromUI();
+    }
+
+    function setEscapeFromUI() {
+      // v_esc = sqrt(2 mu / r0)
+      const mu = parseFloat(muIn.value);
+      const r0 = parseFloat(r0In.value);
+      const ve = Math.sqrt(2 * mu / r0);
+      v0In.value = ve.toFixed(2);
+      angleIn.value = 90;
+      v0Out.textContent = (+v0In.value).toFixed(2);
+      angOut.textContent = '90';
+      setInitialFromUI();
+    }
+
+    // Velocity-Verlet integrator (stable for central force problems)
+    function stepOnce() {
+      // r_{t+dt} = r + v dt + 0.5 a dt^2
+      const dt = state.dt;
+      const r = state.r, v = state.v, a = state.a;
+      const rx = r.x + v.x * dt + 0.5 * a.x * dt * dt;
+      const ry = r.y + v.y * dt + 0.5 * a.y * dt * dt;
+      const rNew = { x: rx, y: ry };
+      // a_new depends on r_new
+      const aNew = gravAccel(state.mu, rNew);
+      // v_{t+dt} = v + 0.5 (a + a_new) dt
+      const vx = v.x + 0.5 * (a.x + aNew.x) * dt;
+      const vy = v.y + 0.5 * (a.y + aNew.y) * dt;
+      state.r = rNew;
+      state.v = { x: vx, y: vy };
+      state.a = aNew;
+
+      // Trail
+      if (showTrail.checked) {
+        state.trail.push({ x: rNew.x, y: rNew.y });
+        if (state.trail.length > state.maxTrail) state.trail.shift();
+      }
+    }
+
+    // Energy and classification
+    function energyAndType() {
+      const r = Math.hypot(state.r.x, state.r.y);
+      const v = Math.hypot(state.v.x, state.v.y);
+      const eps = 0.5 * v * v - state.mu / r; // specific orbital energy
+      let typ = '—';
+      if (eps < -1e-6) typ = 'Bound (elliptic/circular)';
+      else if (Math.abs(eps) <= 1e-6) typ = 'Parabolic (escape threshold)';
+      else typ = 'Unbound (hyperbolic)';
+
+      // Period if bound: a = -μ/(2ε), T = 2π a^{3/2}/√μ
+      let T = null;
+      if (eps < -1e-6) {
+        const a = -state.mu / (2 * eps);
+        T = TAU * Math.sqrt(a * a * a / state.mu);
+      }
+      return { r, v, eps, typ, T };
+    }
+
+    // Drawing
+    function draw() {
+      const W = canvas.width, H = canvas.height;
+      const cx = W / 2, cy = H / 2;
+      ctx.clearRect(0, 0, W, H);
+
+      // background stars
+      ctx.save();
+      ctx.globalAlpha = 0.2;
+      for (let i = 0; i < 80; i++) {
+        const x = (i * 131) % W; // cheap hash
+        const y = (i * 71) % H;
+        ctx.fillStyle = i % 7 === 0 ? '#a5b4fc' : '#94a3b8';
+        ctx.fillRect(x, y, 2, 2);
+      }
+      ctx.restore();
+
+      // grid
+      if (showGrid.checked) {
+        const step = 100 * state.zoom; // every 100 sim units
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+        ctx.lineWidth = 1;
+        for (let x = -cx; x < cx; x += step) {
+          ctx.beginPath(); ctx.moveTo(x, -cy); ctx.lineTo(x, cy); ctx.stroke();
+        }
+        for (let y = -cy; y < cy; y += step) {
+          ctx.beginPath(); ctx.moveTo(-cx, y); ctx.lineTo(cx, y); ctx.stroke();
+        }
+        // axes
+        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+        ctx.beginPath(); ctx.moveTo(-cx, 0); ctx.lineTo(cx, 0); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, -cy); ctx.lineTo(0, cy); ctx.stroke();
+        ctx.restore();
+      }
+
+      // center body
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10, 0, TAU);
+      ctx.fill();
+
+      // trail
+      if (showTrail.checked && state.trail.length > 1) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = '#94d2bd';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < state.trail.length; i++) {
+          const p = state.trail[i];
+          const x = p.x * state.zoom, y = -p.y * state.zoom;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // satellite
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.fillStyle = '#74c0fc';
+      ctx.beginPath();
+      ctx.arc(state.r.x * state.zoom, -state.r.y * state.zoom, 6, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+
+      // velocity vector
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = 'rgba(116,192,252,0.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(state.r.x * state.zoom, -state.r.y * state.zoom);
+      ctx.lineTo((state.r.x + state.v.x * 10) * state.zoom, -(state.r.y + state.v.y * 10) * state.zoom);
+      ctx.stroke();
+      ctx.restore();
+
+      // readouts
+      const { r, v, eps, typ, T } = energyAndType();
+      rNow.textContent = r.toFixed(1);
+      vNow.textContent = v.toFixed(2);
+      eNow.textContent = eps.toFixed(3);
+      typeNow.textContent = typ + (T ? `, T≈${T.toFixed(1)} s` : '');
+    }
+
+    // Animation loop with speed multiplier
+    let last = null; // ms
+    function loop(ts) {
+      if (last == null) last = ts;
+      const elapsed = (ts - last) / 1000; // seconds wallclock
+      last = ts;
+
+      // Advance sim by (elapsed * speed) / dt steps
+      let simTime = elapsed * state.speed;
+      const maxSteps = 240; // safety
+      let steps = 0;
+      while (simTime > 0 && steps < maxSteps) {
+        const h = Math.min(state.dt, simTime);
+        // temporarily adjust dt for final partial step
+        const saved = state.dt; state.dt = h; stepOnce(); state.dt = saved;
+        simTime -= h; steps++;
+      }
+
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // === Event wiring
+    function wireBasic() {
+      [muIn, r0In, v0In, angleIn, dtIn, speedIn, zoomIn].forEach(el => {
+        el.addEventListener('input', () => {
+          muOut.textContent = (+muIn.value).toFixed(1);
+          r0Out.textContent = (+r0In.value).toFixed(1);
+          v0Out.textContent = (+v0In.value).toFixed(2);
+          angOut.textContent = Math.round(+angleIn.value);
+          dtOut.textContent = (+dtIn.value).toFixed(3);
+          speedOut.textContent = (+speedIn.value).toFixed(2);
+          zoomOut.textContent = (+zoomIn.value).toFixed(2);
+        });
+        el.addEventListener('change', setInitialFromUI);
+      });
+
+      setCircularBtn.addEventListener('click', setCircularFromUI);
+      setEscapeBtn.addEventListener('click', setEscapeFromUI);
+      nudgeProBtn.addEventListener('click', () => { angleIn.value = 90; angOut.textContent = '90'; setInitialFromUI(); });
+      nudgeRetroBtn.addEventListener('click', () => { angleIn.value = -90; angOut.textContent = '-90'; setInitialFromUI(); });
+
+      playPause.addEventListener('click', () => {
+        state.running = !state.running;
+        playPause.textContent = state.running ? '⏸ Pause' : '▶ Play';
+      });
+
+      stepBtn.addEventListener('click', () => { stepOnce(); draw(); });
+      resetBtn.addEventListener('click', () => { setInitialFromUI(); draw(); });
+      clearTrailBtn.addEventListener('click', () => { state.trail = []; draw(); });
+
+      // Spacebar toggles play/pause
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') { e.preventDefault(); playPause.click(); }
+        if (e.key === 'r') { resetBtn.click(); }
+      });
+
+      // Simple pointer panning (drag to move center)
+      let dragging = false, start = null, base = {x:0,y:0};
+      canvas.addEventListener('mousedown', (e) => { dragging = true; start = {x:e.clientX, y:e.clientY}; base = {x:offsetX0, y:offsetY0}; });
+      window.addEventListener('mouseup', () => dragging = false);
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - start.x; const dy = e.clientY - start.y;
+        offsetX0 = base.x + dx; offsetY0 = base.y + dy; // update translation
+        draw = makeDrawWithOffset(); // rebind draw to include offsets
+      });
+    }
+
+    // Optional: allow panning by changing the canvas transform origin
+    let offsetX0 = 0, offsetY0 = 0;
+    function makeDrawWithOffset() {
+      return function drawWithOffset() {
+        const W = canvas.width, H = canvas.height;
+        const cx = W / 2 + offsetX0, cy = H / 2 + offsetY0;
+        ctx.clearRect(0, 0, W, H);
+
+        // background stars
+        ctx.save();
+        ctx.globalAlpha = 0.2;
+        for (let i = 0; i < 80; i++) {
+          const x = (i * 131) % W; // cheap hash
+          const y = (i * 71) % H;
+          ctx.fillStyle = i % 7 === 0 ? '#a5b4fc' : '#94a3b8';
+          ctx.fillRect(x, y, 2, 2);
+        }
+        ctx.restore();
+
+        if (showGrid.checked) {
+          const step = 100 * state.zoom;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+          ctx.lineWidth = 1;
+          for (let x = -cx; x < cx; x += step) {
+            ctx.beginPath(); ctx.moveTo(x, -cy); ctx.lineTo(x, cy); ctx.stroke();
+          }
+          for (let y = -cy; y < cy; y += step) {
+            ctx.beginPath(); ctx.moveTo(-cx, y); ctx.lineTo(cx, y); ctx.stroke();
+          }
+          ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+          ctx.beginPath(); ctx.moveTo(-cx, 0); ctx.lineTo(cx, 0); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, -cy); ctx.lineTo(0, cy); ctx.stroke();
+          ctx.restore();
+        }
+
+        // center
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 10, 0, TAU);
+        ctx.fill();
+
+        if (showTrail.checked && state.trail.length > 1) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.strokeStyle = '#94d2bd';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let i = 0; i < state.trail.length; i++) {
+            const p = state.trail[i];
+            const x = p.x * state.zoom, y = -p.y * state.zoom;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.fillStyle = '#74c0fc';
+        ctx.beginPath();
+        ctx.arc(state.r.x * state.zoom, -state.r.y * state.zoom, 6, 0, TAU);
+        ctx.fill();
+        // velocity vector
+        ctx.strokeStyle = 'rgba(116,192,252,0.8)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(state.r.x * state.zoom, -state.r.y * state.zoom);
+        ctx.lineTo((state.r.x + state.v.x * 10) * state.zoom, -(state.r.y + state.v.y * 10) * state.zoom);
+        ctx.stroke();
+        ctx.restore();
+
+        const { r, v, eps, typ, T } = energyAndType();
+        rNow.textContent = r.toFixed(1);
+        vNow.textContent = v.toFixed(2);
+        eNow.textContent = eps.toFixed(3);
+        typeNow.textContent = typ + (T ? `, T≈${T.toFixed(1)} s` : '');
+      }
+    }
+    // Replace draw with panning-enabled version
+    draw = makeDrawWithOffset();
+
+    // === Init
+    setInitialFromUI();
+    wireBasic();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
